@@ -1,5 +1,10 @@
 # Employees
 
+> **This repo's compose files are for development.** Production runs from the KS server repo (`../server/apps/employees/compose.yml`):
+> released images, real Authentik sign-in. Don't run both at once (same container names and ports).
+> See "What runs where" in `../server/README.md`.
+
+
 Standalone service that owns employee records. Employees are registered and updated by importing
 the HR Excel file; other apps can read them from its API, and ALAS reads its table directly (shared database, below).
 
