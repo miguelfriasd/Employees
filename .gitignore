@@ -1,0 +1,12 @@
+.env*
+!.env*.example
+
+# Docker secrets (scripts/dev-setup.sh)
+secrets/*
+!secrets/.gitkeep
+bin/
+obj/
+TestResults/
+
+# Session cookie keys when running with dotnet run (appsettings.Development.json)
+.keys/

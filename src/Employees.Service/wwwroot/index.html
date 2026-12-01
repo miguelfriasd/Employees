@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Employee Directory</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1c2430; --muted: #667085; --line: #e3e6eb;
+    --accent: #2457d6; --accent-text: #fff; --ok: #1a7f4b; --warn: #b54708; --err: #b42318;
+  }
+  :root { color-scheme: light; }
+  [hidden] { display: none !important; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+  .top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .who { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
+  .who form { margin: 0; }
+  .who a, .who button { color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; font: inherit; text-decoration: none; }
+  .notice { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+  .tile b { display: block; font-size: 24px; }
+  .tile span { color: var(--muted); font-size: 13px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  input, select, button { font: inherit; color: inherit; }
+  input[type=search], select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+  input[type=search] { flex: 1 1 220px; }
+  button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); }
+  .drop.over { border-color: var(--accent); color: var(--text); }
+  .result { margin-top: 12px; }
+  .result .ok { color: var(--ok); } .result .err { color: var(--err); }
+  .result ul { margin: 6px 0 0; padding-left: 20px; max-height: 140px; overflow: auto; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .empty { text-align: center; color: var(--muted); padding: 24px; }
+  .pager { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div>
+      <h1>Employee Directory</h1>
+      <p class="sub" id="sub">Employees registered from the HR Excel file.</p>
+    </div>
+    <div class="who" id="who" hidden>
+      <span id="whoName"></span>
+      <a id="account" href="#" hidden>Account</a>
+      <form method="post" action="/api/auth/logout"><button type="submit">Sign out</button></form>
+    </div>
+  </div>
+  <div class="notice" id="notice" hidden></div>
+
+  <section class="tiles" id="tiles"></section>
+
+  <section class="card" id="importCard" hidden>
+    <p class="sub" style="margin-top:0">Upload the Excel file to register and update employees. Existing employee numbers are updated; new ones are added.</p>
+    <div class="drop" id="drop">
+      Drop the employee .xlsx here or
+      <button type="button" id="pick">choose a file</button>
+      <input type="file" id="file" accept=".xlsx" hidden>
+      <div id="chosen"></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" id="upload" disabled>Import</button>
+    </div>
+    <div class="result" id="result" aria-live="polite"></div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <input type="search" id="search" placeholder="Search number, name, area, line or process">
+      <select id="department"><option value="">All departments</option></select>
+    </div>
+    <div class="table-wrap" style="margin-top:12px">
+      <table>
+        <thead><tr>
+          <th class="num">Employee Number</th><th>Full Name</th><th>Department</th>
+          <th>Area</th><th>Line</th><th>Processes</th><th>Hire Date</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <span id="count"></span>
+      <span class="row">
+        <button id="prev">Previous</button>
+        <button id="next">Next</button>
+      </span>
+    </div>
+  </section>
+</main>
+
+<script>
+const PAGE_SIZE = 25;
+const state = { page: 1, search: "", department: "", total: 0, file: null };
+const $ = (id) => document.getElementById(id);
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+// Not signed in (or the session ended): the service sends people to Authentik and back here.
+function signIn() {
+  window.location.assign(`/api/auth/login?returnUrl=${encodeURIComponent("/")}`);
+}
+
+async function getJson(url) {
+  const response = await fetch(url);
+  if (response.status === 401) { signIn(); throw new Error("Signing in…"); }
+  if (!response.ok) throw new Error(`Request failed (${response.status})`);
+  return response.json();
+}
+
+async function loadSummary() {
+  const summary = await getJson("/api/employees/summary");
+  const tiles = $("tiles");
+  tiles.replaceChildren();
+  const add = (value, label) => {
+    const tile = el("div", undefined, "tile");
+    tile.append(el("b", value), el("span", label));
+    tiles.append(tile);
+  };
+  add(summary.total.toLocaleString(), "Employees");
+  add(summary.departments.length, "Departments");
+  add(summary.lines.length, "Lines");
+  add(summary.lastUpdatedUtc ? new Date(/Z$|[+-]\d\d:\d\d$/.test(summary.lastUpdatedUtc) ? summary.lastUpdatedUtc : summary.lastUpdatedUtc + "Z").toLocaleString() : "—", "Last update");
+
+  const select = $("department");
+  const current = select.value;
+  select.replaceChildren(new Option("All departments", ""));
+  summary.departments.forEach((d) => select.append(new Option(`${d.name || "(none)"} (${d.count})`, d.name)));
+  select.value = current;
+}
+
+async function loadRows() {
+  const params = new URLSearchParams({ page: state.page, pageSize: PAGE_SIZE });
+  if (state.search) params.set("search", state.search);
+  if (state.department) params.set("department", state.department);
+  const data = await getJson(`/api/employees?${params}`);
+  state.total = data.total;
+
+  const body = $("rows");
+  body.replaceChildren();
+  if (data.items.length === 0) {
+    const tr = el("tr");
+    const td = el("td", "No employees found.", "empty");
+    td.colSpan = 7;
+    tr.append(td);
+    body.append(tr);
+  }
+  for (const e of data.items) {
+    const tr = el("tr");
+    tr.append(
+      el("td", e.employeeNumber, "num"), el("td", e.fullName), el("td", e.department),
+      el("td", e.area), el("td", e.line), el("td", e.processes), el("td", e.hireDate ?? "—"));
+    body.append(tr);
+  }
+
+  const pages = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
+  $("count").textContent = `${data.total.toLocaleString()} employees — page ${state.page} of ${pages}`;
+  $("prev").disabled = state.page <= 1;
+  $("next").disabled = state.page >= pages;
+}
+
+function refresh() {
+  return Promise.all([loadSummary(), loadRows()]).catch((error) => {
+    $("count").textContent = error.message;
+  });
+}
+
+function showResult(result, error) {
+  const box = $("result");
+  box.replaceChildren();
+  if (error) {
+    box.append(el("div", error, "err"));
+    return;
+  }
+  box.append(el("div",
+    `Imported: ${result.created} new, ${result.updated} updated, ${result.unchanged} unchanged, ${result.errors.length} skipped.`,
+    result.errors.length ? "" : "ok"));
+  if (result.errors.length) {
+    const list = el("ul");
+    result.errors.forEach((e) => list.append(el("li", `Row ${e.row}: ${e.message}`)));
+    box.append(list);
+  }
+}
+
+function chooseFile(file) {
+  state.file = file;
+  $("chosen").textContent = file ? file.name : "";
+  $("upload").disabled = !file;
+}
+
+async function upload() {
+  const form = new FormData();
+  form.append("file", state.file);
+  $("upload").disabled = true;
+  try {
+    const response = await fetch("/api/employees/import", {
+      method: "POST", body: form, headers: { "X-Requested-With": "fetch" },
+    });
+    if (response.status === 401) { signIn(); return; }
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      throw new Error(response.status === 403 ? "You don't have permission to import employees." : problem?.detail || `Import failed (${response.status})`);
+    }
+    showResult(await response.json());
+    state.page = 1;
+    await refresh();
+  } catch (error) {
+    showResult(null, error.message);
+  } finally {
+    $("upload").disabled = !state.file;
+  }
+}
+
+$("pick").onclick = () => $("file").click();
+$("file").onchange = (e) => chooseFile(e.target.files[0] ?? null);
+$("upload").onclick = upload;
+const drop = $("drop");
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); chooseFile(e.dataTransfer.files[0] ?? null); };
+
+let timer;
+$("search").oninput = (e) => {
+  clearTimeout(timer);
+  timer = setTimeout(() => { state.search = e.target.value.trim(); state.page = 1; loadRows(); }, 250);
+};
+$("department").onchange = (e) => { state.department = e.target.value; state.page = 1; loadRows(); };
+$("prev").onclick = () => { state.page--; loadRows(); };
+$("next").onclick = () => { state.page++; loadRows(); };
+
+const params = new URLSearchParams(window.location.search);
+if (params.has("signedOut")) showNotice("You have signed out. Reload to sign in again.");
+if (params.has("signInFailed")) showNotice("Signing in failed. Reload the page to try again.");
+
+function showNotice(text) {
+  const box = $("notice");
+  box.textContent = text;
+  box.hidden = false;
+}
+
+// Who is signed in decides what the page offers: everyone reads, only those with the import permission import.
+async function start() {
+  if (params.has("signedOut") || params.has("signInFailed")) return;
+  const response = await fetch("/api/auth/me");
+  if (response.status === 401) return signIn();
+  if (!response.ok) return showNotice(`Could not check your session (${response.status}).`);
+  const me = await response.json();
+  $("whoName").textContent = me.name;
+  if (me.accountUrl) { $("account").href = me.accountUrl; $("account").hidden = false; }
+  $("who").hidden = false;
+  $("importCard").hidden = !me.permissions.includes("employees:import");
+  refresh();
+}
+start();
+</script>
+</body>
+</html>

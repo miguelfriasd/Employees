@@ -1,0 +1,96 @@
+# Dev stack: http://localhost:5107, signed in as a mock user. To sign in through the KS server's local
+# Authentik instead, see docker-compose.ks.yml.
+name: employees
+
+services:
+  # Local SQL Server for development only (profile local-db, on by default through COMPOSE_PROFILES in .env):
+  # production uses the plant's PLANT_HR server. The app logs in as
+  # sa with secrets/db_password. There are no migrations: db-init creates the database and applies
+  # scripts/employees-schema.sql (safe to run again); ALAS's tables: ../ALAS/scripts/apply-schema.sh.
+  mssql:
+    profiles: [local-db]
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+    entrypoint: ["/bin/bash", "-c", "export MSSQL_SA_PASSWORD=$$(cat /run/secrets/db_password) && exec /opt/mssql/bin/sqlservr"]
+    secrets:
+      - db_password
+    ports:
+      - "1436:1433"
+    volumes:
+      - mssql_data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$(cat /run/secrets/db_password)\" -Q 'SELECT 1' -b"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  db-init:
+    profiles: [local-db]
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    restart: "no"
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        set -e
+        P=$$(cat /run/secrets/db_password)
+        S="/opt/mssql-tools18/bin/sqlcmd -C -I -b -S mssql -U sa -P $$P"
+        $$S -Q "IF DB_ID('PLANT_HR') IS NULL CREATE DATABASE PLANT_HR"
+        $$S -d PLANT_HR -i /schema/employees-schema.sql
+    secrets:
+      - db_password
+    volumes:
+      - ./scripts/employees-schema.sql:/schema/employees-schema.sql:ro
+    depends_on:
+      mssql:
+        condition: service_healthy
+
+  service:
+    build: .
+    restart: unless-stopped
+    environment:
+      # Development signs everyone in as the mock user (DevUser, an Employees Admin) unless Authentik is
+      # configured: see docker-compose.ks.yml. Any other environment refuses to start without Authentik.
+      ASPNETCORE_ENVIRONMENT: Development
+      # From DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_TRUST_SERVER_CERTIFICATE in .env, password in secrets/db_password.
+      # Unset, it is the local container below (profile local-db).
+      ConnectionStrings__Database__Host: ${DB_HOST:-mssql}
+      ConnectionStrings__Database__Port: ${DB_PORT:-1433}
+      ConnectionStrings__Database__Database: ${DB_NAME:-PLANT_HR}
+      ConnectionStrings__Database__Username: ${DB_USER:-sa}
+      ConnectionStrings__Database__PasswordFile: /run/secrets/db_password
+      # The dev container's certificate is self-signed; set false for a server with a valid one.
+      ConnectionStrings__Database__TrustServerCertificate: ${DB_TRUST_SERVER_CERTIFICATE:-true}
+      # Session cookie keys: a volume, never the database (ALAS shares it).
+      DataProtection__KeysPath: /keys
+      # The mock user's Authentik groups: Employees Admins can import, Employees Users only read.
+      DevUser__Groups__0: ${DEV_USER_GROUP:-Employees Admins}
+    # Mounted under /run/secrets/<target>, which the service reads as configuration ("__" = section separator):
+    # Auth__ApiKey lands on Auth:ApiKey, the key other apps (ALAS) send in X-Api-Key to read the employees.
+    secrets:
+      - db_password
+      - source: api_key
+        target: Auth__ApiKey
+    ports:
+      - "5107:8080"
+    volumes:
+      - keys:/keys
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+        # Not started (profile local-db off) when .env points at another server.
+        required: false
+
+secrets:
+  db_password:
+    file: ./secrets/db_password
+  api_key:
+    file: ./secrets/api_key
+
+volumes:
+  mssql_data:
+  keys:

@@ -1,0 +1,38 @@
+# Runs the Employees service behind the KS server's local Traefik + Authentik (scripts/dev.sh in the
+# server repo), signing in through Authentik exactly like production:
+#
+#   (cd ../server && scripts/dev.sh up)
+#   docker compose -f docker-compose.yml -f docker-compose.ks.yml up -d --build
+#
+# Then open https://127.0.0.1:8445 and sign in as alice / alice (Employees Admins: can import) or
+# bob / bob (Employees Users: read only). KS_SERVER_DIR points at the server repo checkout (default:
+# ../server); its dev.sh creates the OIDC client secret that Authentik and the service share.
+#
+# Other apps on the proxy network (ALAS) reach the API at http://employees-service:8080 with the API key.
+services:
+  service:
+    environment:
+      PublicUrl: https://${SERVER_IP:-127.0.0.1}:8445
+      Oidc__Authority: https://${SERVER_IP:-127.0.0.1}/application/o/employees/
+      Oidc__BackchannelOrigin: http://authentik-server:9000
+    secrets:
+      - source: oidc_client_secret
+        target: Oidc__ClientSecret
+    networks:
+      default:
+      proxy:
+        # Unique on the shared proxy network, where another app's "service" could answer to the bare name.
+        aliases: [employees-service]
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.employees.entrypoints=p8445
+      - traefik.http.routers.employees.rule=PathPrefix(`/`)
+      - traefik.http.services.employees.loadbalancer.server.port=8080
+
+secrets:
+  oidc_client_secret:
+    file: ${KS_SERVER_DIR:-../server}/infra/secrets/oidc/employees
+
+networks:
+  proxy:
+    external: true
