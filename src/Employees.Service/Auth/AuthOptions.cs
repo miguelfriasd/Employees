@@ -37,14 +37,3 @@ public class DevUserOptions
     // Empty by default: the configuration binder adds to a list default instead of replacing it.
     public List<string> Groups { get; set; } = [];
 }
-
-// Other apps that read the employees (ALAS) are not people and can't sign in: they send this key in the
-// X-Api-Key header and may only read. Leave it empty to accept no such callers.
-public class ApiKeyOptions
-{
-    public const string SectionName = "Auth";
-
-    public const string HeaderName = "X-Api-Key";
-
-    public string? ApiKey { get; set; }
-}

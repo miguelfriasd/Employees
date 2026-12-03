@@ -58,7 +58,7 @@ app.Use(async (context, next) =>
     if (!HttpMethods.IsGet(context.Request.Method)
         && !HttpMethods.IsHead(context.Request.Method)
         && context.Request.Path.StartsWithSegments("/api")
-        // Logout is a plain form post and only ends the session; the API key is not a browser session.
+        // Logout is a plain form post and only ends the session.
         && !context.Request.Path.Equals("/api/auth/logout", StringComparison.OrdinalIgnoreCase)
         && !context.Request.Headers.ContainsKey("X-Requested-With"))
     {
