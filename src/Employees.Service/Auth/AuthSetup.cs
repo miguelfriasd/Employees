@@ -10,10 +10,10 @@ namespace Employees.Service.Auth;
 
 public static class Policies
 {
-    // A signed-in person, or another app with the API key. For everything that only reads.
+    // A signed-in person. For everything that only reads.
     public const string Read = "employees:read";
 
-    // A signed-in person with the import permission. Never the API key.
+    // A signed-in person with the import permission.
     public const string Import = Permissions.Import;
 }
 
@@ -24,7 +24,6 @@ public static class AuthSetup
         var oidc = configuration.GetSection(OidcOptions.SectionName).Get<OidcOptions>() ?? new OidcOptions();
         services.Configure<OidcOptions>(configuration.GetSection(OidcOptions.SectionName));
         services.Configure<DevUserOptions>(configuration.GetSection(DevUserOptions.SectionName));
-        services.Configure<ApiKeyOptions>(configuration.GetSection(ApiKeyOptions.SectionName));
 
         // Keys that encrypt the session cookie. They live in a directory (a volume in Docker), never in the
         // database: the database and its user are shared with ALAS, and a key ring there could be read by it.
@@ -42,7 +41,6 @@ public static class AuthSetup
                 // API calls without a session get a 401 (see OnRedirectToLogin); only /api/auth/login challenges sign-in.
                 options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme;
             })
-            .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthenticationHandler.SchemeName, null)
             .AddCookie(options =>
             {
                 // Without hostnames every app on the server shares the browser's cookies for its IP, so the
@@ -78,9 +76,8 @@ public static class AuthSetup
 
         services.AddAuthorizationBuilder()
             .AddPolicy(Policies.Read, policy => policy
-                .AddAuthenticationSchemes(CookieAuthenticationDefaults.AuthenticationScheme, ApiKeyAuthenticationHandler.SchemeName)
+                .AddAuthenticationSchemes(CookieAuthenticationDefaults.AuthenticationScheme)
                 .RequireAuthenticatedUser())
-            // The session cookie only: another app's API key never reaches the import.
             .AddPolicy(Policies.Import, policy => policy
                 .AddAuthenticationSchemes(CookieAuthenticationDefaults.AuthenticationScheme)
                 .RequireAuthenticatedUser()

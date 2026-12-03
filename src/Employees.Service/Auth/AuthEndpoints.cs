@@ -29,7 +29,7 @@ public static class AuthEndpoints
             return Results.SignOut(properties, [CookieAuthenticationDefaults.AuthenticationScheme, OpenIdConnectDefaults.AuthenticationScheme]);
         }).AllowAnonymous();
 
-        // Who is signed in, for the page. Only people: the API key is not a session.
+        // Who is signed in, for the page.
         auth.MapGet("me", (HttpContext context, IOptions<OidcOptions> oidc) =>
         {
             var user = context.User;

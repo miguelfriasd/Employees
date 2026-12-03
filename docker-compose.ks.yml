@@ -2,13 +2,16 @@
 # server repo), signing in through Authentik exactly like production:
 #
 #   (cd ../server && scripts/dev.sh up)
-#   docker compose -f docker-compose.yml -f docker-compose.ks.yml up -d --build
+#   (cd ../server && scripts/dev.sh app employees)
+#
+# Start it through dev.sh rather than `docker compose ... -f docker-compose.ks.yml up`: dev.sh sets KS_SERVER_DIR,
+# runs scripts/dev-setup.sh and checks every secret file exists. Docker itself replaces a missing one with an
+# empty directory and starts anyway.
 #
 # Then open https://127.0.0.1:8445 and sign in as alice / alice (Employees Admins: can import) or
 # bob / bob (Employees Users: read only). KS_SERVER_DIR points at the server repo checkout (default:
 # ../server); its dev.sh creates the OIDC client secret that Authentik and the service share.
 #
-# Other apps on the proxy network (ALAS) reach the API at http://employees-service:8080 with the API key.
 services:
   service:
     environment:

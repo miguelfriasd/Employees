@@ -57,20 +57,6 @@ public class AuthTests
     }
 
     [Theory]
-    [InlineData("secret", "secret", true)]
-    [InlineData("Secret", "secret", false)]
-    [InlineData("secre", "secret", false)]
-    [InlineData("", "secret", false)]
-    [InlineData(null, "secret", false)]
-    [InlineData("secret", "", false)]   // no key configured accepts nothing
-    [InlineData("", "", false)]
-    [InlineData("anything", null, false)]
-    public void ApiKey_MatchesOnlyTheConfiguredKey(string? presented, string? configured, bool expected)
-    {
-        Assert.Equal(expected, ApiKeyAuthenticationHandler.IsValid(presented, configured));
-    }
-
-    [Theory]
     [InlineData("/", "/")]
     [InlineData("/employees?page=2", "/employees?page=2")]
     [InlineData(null, "/")]

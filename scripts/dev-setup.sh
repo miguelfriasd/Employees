@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
-# One-time local setup: creates the secret files docker compose needs (the database password and the API key
-# other apps send to read the employees). Safe to re-run: existing files are left untouched.
-# ALAS reads the same key: run ../ALAS/scripts/dev-setup.sh afterwards so it copies it.
+# One-time local setup: creates .env and the secret file docker compose needs (the local SQL Server's sa password).
+# Safe to re-run: existing files are left untouched.
+# ALAS uses the same database: run ../ALAS/scripts/dev-setup.sh afterwards so it copies the password.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -22,8 +22,7 @@ random() { head -c "$1" /dev/urandom | base64 | tr -d '\n/+='; }
 
 # SQL Server refuses weak sa passwords (upper, lower and a digit are required): the suffix guarantees them.
 write_secret db_password "$(random 24)Aa1"
-write_secret api_key "$(random 32)"
 
 echo
 echo "Done. Start the stack with:  docker compose up -d --build"
-echo "Then run ../ALAS/scripts/dev-setup.sh so ALAS gets the API key."
+echo "Then run ../ALAS/scripts/dev-setup.sh so ALAS gets the database password."

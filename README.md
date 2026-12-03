@@ -15,15 +15,13 @@ the HR Excel file; other apps can read them from its API, and ALAS reads its tab
 ## Run
 
 ```bash
-./scripts/dev-setup.sh            # once: creates secrets/db_password and secrets/api_key (git-ignored)
+./scripts/dev-setup.sh            # once: creates secrets/db_password (git-ignored)
 docker compose up -d --build     # UI + API: http://localhost:5107, SQL Server: localhost:1436 (database PLANT_HR, login `sa`)
 dotnet test Employees.slnx
 ```
 
-By default the stack starts its own SQL Server container (profile `local-db`, set by `COMPOSE_PROFILES` in `.env`). To use another server,
-e.g. PLANT_HR, edit `.env`: remove the `COMPOSE_PROFILES` line, set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` (and
-`DB_TRUST_SERVER_CERTIFICATE=false` if its certificate is valid), and put that login's password in `secrets/db_password`. The schema scripts are then
-the database owner's job. Set the same values in `../ALAS/.env`.
+The dev stack always starts and uses its own SQL Server container; it deliberately can't be pointed at another server, so
+development never touches the real PLANT_HR database. Production's connection is set in the server repo (`apps/employees/compose.yml`).
 
 For local development without Docker, start SQL Server (`docker compose up -d db-init`) and
 `dotnet run --project src/Employees.Service` (Development settings point at `localhost:1436`).
@@ -79,20 +77,18 @@ deactivated user or a group change takes effect quickly. Roles are Authentik gro
 Users in neither group can't open the app (the Authentik application is bound to those two groups). The Authentik side lives in the
 server repo: `infra/blueprints/ks.yaml` (groups, provider `employees`, application, redirect URIs on `:8445`) and `apps/employees/compose.yml`.
 
-- **Secrets are files, never defaults.** The database password and the API key are files in `secrets/` (`scripts/dev-setup.sh`), mounted at
+- **Secrets are files, never defaults.** The database password is a file in `secrets/` (`scripts/dev-setup.sh`), mounted at
   `/run/secrets/` and read as configuration; production does the same from the server repo. Nothing secret lives in the compose file, `.env`
   or `appsettings`. For `dotnet run` outside Docker the Development settings read `secrets/db_password`.
-- **Other apps don't sign in.** They send the shared key in `X-Api-Key` (`Auth__ApiKey`, a secret file in production:
-  `scripts/secret.sh employees api_key --generate` in the server repo). ALAS no longer uses it (it reads the table), so it is only for any
-  other consumer of the API. The key can read
-  (`/api/employees`, `/summary`, `/structure`) and nothing else: never the import, and it is not a session.
-- **Without a session or key** every `/api` call is a 401. The page, `/health` and the sign-in redirects stay open; the page sends you to Authentik.
+- **Only people use the API**, with an Authentik session; there is no API key for other apps (ALAS reads the table directly).
+- **Without a session** every `/api` call is a 401. The page, `/health` and the sign-in redirects stay open; the page sends you to Authentik.
 - **Writes** need the `X-Requested-With` header (CSRF), except sign-out, which is a plain form post. `returnUrl` only ever accepts a path on this site.
 - **Development without Authentik:** `docker compose up -d --build` signs everyone in as a mock user (`DevUser`, an Employees Admin;
   `DEV_USER_GROUP="Employees Users"` makes it read-only). Any other environment refuses to start without `Oidc:Authority`.
-- **Behind the server's local Authentik:** `(cd ../server && scripts/dev.sh up)`, then
-  `docker compose -f docker-compose.yml -f docker-compose.ks.yml up -d --build`, and open https://127.0.0.1:8445 as `alice` / `alice`
-  (Employees Admins) or `bob` / `bob` (Employees Users).
+- **Behind the server's local Authentik:** `(cd ../server && scripts/dev.sh up)`, then `../server/scripts/dev.sh app employees`,
+  and open https://127.0.0.1:8445 as `alice` / `alice` (Employees Admins) or `bob` / `bob` (Employees Users). `dev.sh app` checks
+  that every secret file exists first; a bare `docker compose -f docker-compose.yml -f docker-compose.ks.yml up` doesn't, and a
+  missing OIDC client secret then only shows up as `invalid_client` at sign-in.
 - **"Can't reach Authentik" after `dev.sh up`:** the server stack publishes ports 80, 443 and 8440-8460, so it can't run next to another
   local Authentik (e.g. another project's) holding 80/443. If Traefik started while they were taken, Docker never published its ports
   (`docker port infra-traefik-1` prints nothing) even though it shows as healthy. Stop the other stack, then in the server repo run
@@ -104,7 +100,7 @@ The database is SQL Server (`PLANT_HR`, schema `app`), shared with ALAS (one dat
 beside it, so this service does **not** create or alter anything at start and has no EF migrations.
 
 - **The schema is a file**: `scripts/employees-schema.sql` (idempotent: it only creates what is missing). The dev compose runs it (the `db-init` service creates `PLANT_HR` and applies it, safe to repeat); on an existing one, or on a database owned by someone else, run it as the owner:
-  `sqlcmd -I -b -d PLANT_HR -i scripts/employees-schema.sql` (`-I` matters: the filtered indexes need QUOTED_IDENTIFIER). Then ALAS's (`../ALAS/scripts/apply-schema.sh`, in dev).
+  `sqlcmd -I -b -d PLANT_HR -i scripts/employees-schema.sql` (`-I` matters: the filtered indexes need QUOTED_IDENTIFIER). Then ALAS's (`../ALAS/db/schema.sql`; in dev the ALAS backend applies it at startup).
 - **A model change** is an edit to that file plus the matching `ALTER` statements for the database owner. `dotnet ef dbcontext script
   --project src/Employees.Service` (set `DataProtection__KeysPath` to any directory) prints the full current schema to compare. ALAS maps
   this table (`employee_number`, `full_name`, `area`, `line`, ... and `id`, which its attendance records point at), so renaming or
